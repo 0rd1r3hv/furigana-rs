@@ -22,6 +22,10 @@ fn write_fixture_model_zst(path: &Path) {
     encoder.finish().unwrap();
 }
 
+fn write_fixture_model_raw(path: &Path) {
+    fs::copy(fixture_model_path(), path).unwrap();
+}
+
 fn read_model_zst(path: &Path) -> Model {
     let file = File::open(path).unwrap();
     let mut decoder = zstd::Decoder::new(file).unwrap();
@@ -85,6 +89,35 @@ fn export_predictor_writes_deserializable_binary() {
     assert!(rest.is_empty());
 
     let mut sentence = Sentence::from_raw("まぁ良いだろう").unwrap();
+    predictor.predict(&mut sentence);
+    sentence.fill_tags();
+    assert_eq!(1, sentence.n_tags());
+}
+
+#[test]
+fn keep_tag_index_accepts_raw_model_input() {
+    let temp = tempdir().unwrap();
+    let input = temp.path().join("input.model");
+    let output = temp.path().join("reading-only.model.zst");
+
+    write_fixture_model_raw(&input);
+
+    Command::cargo_bin("manipulate_model")
+        .unwrap()
+        .args([
+            "--model-in",
+            input.to_str().unwrap(),
+            "--model-out",
+            output.to_str().unwrap(),
+            "--keep-tag-index",
+            "1",
+        ])
+        .assert()
+        .success();
+
+    let model = read_model_zst(&output);
+    let predictor = Predictor::new(model, true).unwrap();
+    let mut sentence = Sentence::from_raw("まぁ社長は火星猫だ").unwrap();
     predictor.predict(&mut sentence);
     sentence.fill_tags();
     assert_eq!(1, sentence.n_tags());

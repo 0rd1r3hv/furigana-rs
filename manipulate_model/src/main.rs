@@ -1,4 +1,6 @@
 use std::fs;
+use std::io::Cursor;
+use std::path::Path;
 use std::path::PathBuf;
 
 use clap::Parser;
@@ -48,12 +50,22 @@ struct WordWeightRecordFlatten {
     comment: String,
 }
 
+fn load_model(path: &Path) -> Result<Model, Box<dyn std::error::Error>> {
+    let bytes = fs::read(path)?;
+    if let Ok((model, rest)) = Model::read_slice(&bytes) {
+        if rest.is_empty() {
+            return Ok(model);
+        }
+    }
+    let mut decoder = zstd::Decoder::new(Cursor::new(bytes))?;
+    Ok(Model::read(&mut decoder)?)
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::parse();
 
     eprintln!("Loading model file...");
-    let mut f = zstd::Decoder::new(fs::File::open(args.model_in)?)?;
-    let mut model = Model::read(&mut f)?;
+    let mut model = load_model(&args.model_in)?;
 
     if let Some(keep_idx) = args.keep_tag_index {
         model.retain_tag_dimension(keep_idx)?;
