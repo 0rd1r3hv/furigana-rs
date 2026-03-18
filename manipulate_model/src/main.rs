@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use clap::Parser;
 use serde::{Deserialize, Serialize};
-use vaporetto::{Model, WordWeightRecord};
+use vaporetto::{Model, Predictor, WordWeightRecord};
 
 #[derive(Parser, Debug)]
 #[command(about = "A program to manipulate tarined models.")]
@@ -24,6 +24,18 @@ struct Args {
     #[arg(long)]
     replace_dict: Option<PathBuf>,
 
+    /// Retains only one tag dimension in the model. This index is zero-based.
+    #[arg(long)]
+    keep_tag_index: Option<usize>,
+
+    /// Exports a serialized predictor.
+    #[arg(long)]
+    export_predictor: Option<PathBuf>,
+
+    /// Creates the exported predictor with tag prediction enabled.
+    #[arg(long)]
+    predict_tags: bool,
+
     /// The number of workers for zstd (0 means multithreaded will be disabled)
     #[arg(long, default_value = "0")]
     zstd_workers: u32,
@@ -42,6 +54,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     eprintln!("Loading model file...");
     let mut f = zstd::Decoder::new(fs::File::open(args.model_in)?)?;
     let mut model = Model::read(&mut f)?;
+
+    if let Some(keep_idx) = args.keep_tag_index {
+        model.retain_tag_dimension(keep_idx)?;
+    }
 
     if let Some(path) = args.dump_dict {
         eprintln!("Saving dictionary file...");
@@ -79,6 +95,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         f.multithread(args.zstd_workers)?;
         model.write(&mut f)?;
         f.finish()?;
+    }
+
+    if let Some(path) = args.export_predictor {
+        eprintln!("Saving predictor file...");
+        let predictor = Predictor::new(model, args.predict_tags)?;
+        fs::write(path, predictor.serialize_to_vec()?)?;
     }
 
     Ok(())

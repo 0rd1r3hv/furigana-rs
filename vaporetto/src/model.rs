@@ -46,10 +46,86 @@ pub struct TagModel {
     pub(crate) bias: Vec<i32>,
 }
 
+fn tag_score_spans(tags: &[Vec<String>]) -> Vec<Option<(usize, usize)>> {
+    let mut spans = Vec::with_capacity(tags.len());
+    let mut offset = 0;
+    for candidates in tags {
+        if candidates.len() >= 2 {
+            spans.push(Some((offset, candidates.len())));
+            offset += candidates.len();
+        } else {
+            spans.push(None);
+        }
+    }
+    spans
+}
+
+fn slice_tag_scores(
+    scores: &[i32],
+    span: Option<(usize, usize)>,
+    total_width: usize,
+) -> Result<Vec<i32>> {
+    if scores.len() != total_width {
+        return Err(VaporettoError::invalid_model(
+            "tag score vector has an invalid length",
+        ));
+    }
+    Ok(match span {
+        Some((start, width)) => scores[start..start + width].to_vec(),
+        None => vec![],
+    })
+}
+
+fn retain_tag_ngram_model<T>(
+    mut model: TagNgramModel<T>,
+    span: Option<(usize, usize)>,
+    total_width: usize,
+) -> Result<TagNgramModel<T>> {
+    for data in &mut model.0 {
+        for weight in &mut data.weights {
+            weight.weights = slice_tag_scores(&weight.weights, span, total_width)?;
+        }
+    }
+    Ok(model)
+}
+
 impl TagModel {
     /// Returns the token string.
     pub fn token(&self) -> &str {
         &self.token
+    }
+
+    /// Returns the tag candidates.
+    pub fn tags(&self) -> &[Vec<String>] {
+        &self.tags
+    }
+
+    fn retain_tag_dimension(self, keep_idx: usize) -> Result<Self> {
+        let spans = tag_score_spans(&self.tags);
+        let total_width = spans
+            .iter()
+            .filter_map(|span| span.map(|(start, width)| start + width))
+            .max()
+            .unwrap_or(0);
+        let keep_tags = self.tags.get(keep_idx).cloned().ok_or_else(|| {
+            VaporettoError::invalid_argument("keep_idx", "must be smaller than tag count")
+        })?;
+        let keep_span = spans[keep_idx];
+        Ok(Self {
+            token: self.token,
+            tags: vec![keep_tags],
+            char_ngram_model: retain_tag_ngram_model(
+                self.char_ngram_model,
+                keep_span,
+                total_width,
+            )?,
+            type_ngram_model: retain_tag_ngram_model(
+                self.type_ngram_model,
+                keep_span,
+                total_width,
+            )?,
+            bias: slice_tag_scores(&self.bias, keep_span, total_width)?,
+        })
     }
 }
 
@@ -165,5 +241,78 @@ impl Model {
     /// Returns the slice of tag models.
     pub fn tag_models(&self) -> &[TagModel] {
         &self.0.tag_models
+    }
+
+    /// Retains only one tag dimension in all tag models.
+    ///
+    /// `keep_idx` is zero-based.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `keep_idx` is out of range or the model is internally inconsistent.
+    pub fn retain_tag_dimension(&mut self, keep_idx: usize) -> Result<()> {
+        let mut tag_models = Vec::with_capacity(self.0.tag_models.len());
+        for tag_model in core::mem::take(&mut self.0.tag_models) {
+            tag_models.push(tag_model.retain_tag_dimension(keep_idx)?);
+        }
+        self.0.tag_models = tag_models;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use crate::dict_model::DictModel;
+    use crate::ngram_model::{TagNgramData, TagWeight};
+
+    #[test]
+    fn test_retain_tag_dimension_slices_bias_and_tag_weights() {
+        let mut model = Model::new(
+            NgramModel(vec![]),
+            NgramModel(vec![]),
+            DictModel(vec![]),
+            0,
+            0,
+            0,
+            vec![TagModel {
+                token: "花".into(),
+                tags: vec![
+                    vec!["名詞".into(), "接尾辞".into()],
+                    vec!["ハナ".into(), "バナ".into(), "カ".into()],
+                ],
+                char_ngram_model: TagNgramModel(vec![TagNgramData {
+                    ngram: "花が".into(),
+                    weights: vec![TagWeight {
+                        rel_position: 0,
+                        weights: vec![11, 12, 21, 22, 23],
+                    }],
+                }]),
+                type_ngram_model: TagNgramModel(vec![TagNgramData {
+                    ngram: vec![3, 5],
+                    weights: vec![TagWeight {
+                        rel_position: 0,
+                        weights: vec![31, 32, 41, 42, 43],
+                    }],
+                }]),
+                bias: vec![1, 2, 3, 4, 5],
+            }],
+        );
+
+        model.retain_tag_dimension(1).unwrap();
+
+        let tag_model = &model.0.tag_models[0];
+        assert_eq!(
+            vec![vec![
+                "ハナ".to_string(),
+                "バナ".to_string(),
+                "カ".to_string(),
+            ]],
+            tag_model.tags
+        );
+        assert_eq!(vec![3, 4, 5], tag_model.bias);
+        assert_eq!(vec![21, 22, 23], tag_model.char_ngram_model.0[0].weights[0].weights);
+        assert_eq!(vec![41, 42, 43], tag_model.type_ngram_model.0[0].weights[0].weights);
     }
 }

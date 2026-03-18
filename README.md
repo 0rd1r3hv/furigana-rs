@@ -245,6 +245,21 @@ If there is only one candidate, the score becomes 0.
 咲く	動詞-一般:0	サク:0
 ```
 
+### Furigana-only deployment workflow
+
+If you only need furigana, you can keep a single reading tag and ship a precompiled predictor.
+
+1. Work in an isolated checkout such as `D:\projects\comparison\_worktrees\vaporetto-furigana` so other workspace crates stay untouched.
+2. Trim a generic tag model to one reading tag:
+   ```
+   cargo run --release -p manipulate_model -- --model-in path/to/input.model.zst --model-out path/to/reading.model.zst --keep-tag-index 1
+   ```
+3. Export a precompiled predictor asset:
+   ```
+   cargo run --release -p manipulate_model -- --model-in path/to/reading.model.zst --export-predictor path/to/reading.predictor.bin --predict-tags
+   ```
+4. At runtime, deserialize the predictor and call `visit_single_tag_readings` after `predict`.
+
 ## Speed Comparison of Various Tokenizers
 
 Vaporetto is 8.7 times faster than KyTea.

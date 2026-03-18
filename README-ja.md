@@ -239,6 +239,21 @@ Vaporettoは実験的にタグ予測（品詞予測や読み予測）に対応�
 咲く	動詞-一般:0	サク:0
 ```
 
+### ふりがな専用のデプロイ手順
+
+ふりがなだけが必要な場合は、読みタグだけを残したモデルと predictor バイナリを作成できます。
+
+1. 他の workspace crate に影響しないよう、`D:\projects\comparison\_worktrees\vaporetto-furigana` のような隔離 checkout で作業します。
+2. 汎用タグモデルを読みタグ 1 本に絞ります。
+   ```
+   cargo run --release -p manipulate_model -- --model-in path/to/input.model.zst --model-out path/to/reading.model.zst --keep-tag-index 1
+   ```
+3. そのモデルから precompiled predictor を生成します。
+   ```
+   cargo run --release -p manipulate_model -- --model-in path/to/reading.model.zst --export-predictor path/to/reading.predictor.bin --predict-tags
+   ```
+4. 実行時は predictor をデシリアライズし、`predict` の後で `visit_single_tag_readings` を呼び出します。
+
 ## 各種トークナイザの速度比較
 
 Vaporetto は KyTea に比べて 8.7 倍速く動作します。

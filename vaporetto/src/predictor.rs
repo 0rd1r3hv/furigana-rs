@@ -21,7 +21,7 @@ use bincode::{
 use hashbrown::HashMap;
 
 use crate::char_scorer::CharScorer;
-use crate::errors::Result;
+use crate::errors::{Result, VaporettoError};
 use crate::model::Model;
 use crate::sentence::{CharacterBoundary, Sentence};
 use crate::type_scorer::TypeScorer;
@@ -513,6 +513,119 @@ impl Predictor {
         self.tag_scores = flag;
     }
 
+    #[cfg(feature = "tag-prediction")]
+    fn validate_single_tag_sentence<'a, 'b>(&self, sentence: &'a Sentence<'a, 'b>) -> Result<()> {
+        if self.data.tag_predictor.is_none() {
+            return Err(VaporettoError::invalid_argument(
+                "visit_single_tag_readings",
+                "predictor was created without tag prediction",
+            ));
+        }
+        if self.data.n_tags != 1 {
+            return Err(VaporettoError::invalid_argument(
+                "visit_single_tag_readings",
+                "requires a single-tag model",
+            ));
+        }
+        if self.data.char_scorer.is_some() && sentence.len() > sentence.char_pma_states.len() {
+            return Err(VaporettoError::invalid_argument(
+                "sentence",
+                "call Predictor::predict() before visiting readings",
+            ));
+        }
+        if self.data.type_scorer.is_some() && sentence.len() > sentence.type_pma_states.len() {
+            return Err(VaporettoError::invalid_argument(
+                "sentence",
+                "call Predictor::predict() before visiting readings",
+            ));
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "tag-prediction")]
+    fn predict_single_tag_reading<'a, 'b>(
+        &'b self,
+        sentence: &'a Sentence<'a, 'b>,
+        start: usize,
+        end: usize,
+        scores: &mut Vec<i32>,
+    ) -> Result<Option<&'b str>> {
+        let tag_predictor = self.data.tag_predictor.as_ref().ok_or_else(|| {
+            VaporettoError::invalid_argument(
+                "visit_single_tag_readings",
+                "predictor was created without tag prediction",
+            )
+        })?;
+        let Some((token_id, tag_predictor)) = tag_predictor.get(sentence.text_substring(start, end))
+        else {
+            return Ok(None);
+        };
+        let Some(candidates) = tag_predictor.tags.first() else {
+            return Ok(None);
+        };
+        if candidates.is_empty() {
+            return Ok(None);
+        }
+        scores.clear();
+        scores.resize(tag_predictor.bias().len(), 0);
+        tag_predictor.bias().add_scores(scores);
+        if let Some(scorer) = self.data.char_scorer.as_ref() {
+            unsafe {
+                scorer.add_tag_scores(*token_id, end - 1, sentence, scores);
+            }
+        }
+        if let Some(scorer) = self.data.type_scorer.as_ref() {
+            unsafe {
+                scorer.add_tag_scores(*token_id, end - 1, sentence, scores);
+            }
+        }
+        if candidates.len() == 1 {
+            return Ok(Some(candidates[0].as_str()));
+        }
+        let mut idx = 0;
+        let mut max_score = i32::MIN;
+        for (i, &score) in scores[..candidates.len()].iter().enumerate() {
+            if score > max_score {
+                idx = i;
+                max_score = score;
+            }
+        }
+        Ok(Some(candidates[idx].as_str()))
+    }
+
+    /// Visits the reading predicted by a single-tag model for each token.
+    ///
+    /// Call this method after calling [`Predictor::predict()`]. The callback receives the token
+    /// start and end positions in characters, the token surface, and the predicted reading.
+    /// Tokens that have no matching reading model are passed with `None`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if tag prediction is disabled, the model has multiple tag dimensions, or
+    /// the sentence has not been prepared by [`Predictor::predict()`].
+    #[cfg(feature = "tag-prediction")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "tag-prediction")))]
+    pub fn visit_single_tag_readings<'a, 'b, F>(
+        &'b self,
+        sentence: &'a Sentence<'a, 'b>,
+        mut visit: F,
+    ) -> Result<()>
+    where
+        F: FnMut(usize, usize, &'a str, Option<&'b str>),
+    {
+        self.validate_single_tag_sentence(sentence)?;
+        let mut scores = vec![];
+        for token in sentence.iter_tokens() {
+            visit(
+                token.start(),
+                token.end(),
+                token.surface(),
+                self.predict_single_tag_reading(sentence, token.start(), token.end(), &mut scores)?,
+            );
+        }
+        Ok(())
+    }
+
     /// Predicts word boundaries of the given sentence.
     /// If necessary, this function also prepares for predicting tags.
     pub fn predict<'a>(&'a self, sentence: &mut Sentence<'_, 'a>) {
@@ -900,6 +1013,59 @@ mod tests {
             ],
             sentence.tags()
         );
+    }
+
+    #[cfg(feature = "tag-prediction")]
+    #[test]
+    fn test_visit_single_tag_readings_matches_fill_tags() {
+        let mut model = create_test_model();
+        model.retain_tag_dimension(1).unwrap();
+        let predictor = Predictor::new(model, true).unwrap();
+
+        let mut sentence_expected = Sentence::from_raw("この人は地球人だ").unwrap();
+        predictor.predict(&mut sentence_expected);
+        sentence_expected.fill_tags();
+        let expected: Vec<_> = sentence_expected
+            .iter_tokens()
+            .map(|token| {
+                (
+                    token.start(),
+                    token.end(),
+                    token.surface().to_string(),
+                    token.tags()[0].as_ref().map(|tag| tag.to_string()),
+                )
+            })
+            .collect();
+
+        let mut sentence_actual = Sentence::from_raw("この人は地球人だ").unwrap();
+        predictor.predict(&mut sentence_actual);
+        let mut actual = vec![];
+        predictor
+            .visit_single_tag_readings(&sentence_actual, |start, end, surface, reading| {
+                actual.push((
+                    start,
+                    end,
+                    surface.to_string(),
+                    reading.map(str::to_string),
+                ));
+            })
+            .unwrap();
+
+        assert_eq!(expected, actual);
+    }
+
+    #[cfg(feature = "tag-prediction")]
+    #[test]
+    fn test_visit_single_tag_readings_rejects_multi_tag_models() {
+        let model = create_test_model();
+        let predictor = Predictor::new(model, true).unwrap();
+        let mut sentence = Sentence::from_raw("この人は地球人だ").unwrap();
+        predictor.predict(&mut sentence);
+
+        let err = predictor
+            .visit_single_tag_readings(&sentence, |_, _, _, _| {})
+            .unwrap_err();
+        assert!(err.to_string().contains("single-tag model"));
     }
 
     #[test]
