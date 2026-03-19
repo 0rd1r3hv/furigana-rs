@@ -18,7 +18,7 @@ jobs:
     strategy:
       matrix:
         rust:
-          - 1.88.0 # MSRV
+          - 1.88.0
           - stable
           - nightly
     steps:
@@ -29,26 +29,20 @@ jobs:
           rustup default ${{ matrix.rust }}
 
       - name: Run cargo check
-        run: cargo check --features kytea,train
+        run: cargo check --workspace
 
       - name: Run cargo fmt
         run: cargo fmt --all -- --check
 
       - name: Run cargo clippy
         continue-on-error: ${{ matrix.rust == 'nightly' }}
-        run: cargo clippy -- -D warnings -W clippy::nursery -W clippy::cast_lossless -W clippy::cast_possible_truncation -W clippy::cast_possible_wrap -A clippy::empty_line_after_outer_attr -A clippy::missing_const_for_fn
+        run: cargo clippy --workspace -- -D warnings -W clippy::nursery -W clippy::cast_lossless -W clippy::cast_possible_truncation -W clippy::cast_possible_wrap -A clippy::empty_line_after_outer_attr -A clippy::missing_const_for_fn
 
       - name: Run cargo test (workspace)
         run: cargo test --release --workspace
 
       - name: Run cargo test (vaporetto / no-default-features)
         run: cargo test --release -p vaporetto --no-default-features --features alloc
-
-      - name: Run cargo test (vaporetto / features kytea)
-        run: cargo test --release -p vaporetto --no-default-features --features kytea
-
-      - name: Run cargo test (vaporetto / features train)
-        run: cargo test --release -p vaporetto --no-default-features --features train
 
       - name: Run cargo test (vaporetto / features cache-type-score)
         run: cargo test --release -p vaporetto --no-default-features --features cache-type-score
@@ -59,7 +53,7 @@ jobs:
       - name: Run cargo test (vaporetto / features tag-prediction)
         run: cargo test --release -p vaporetto --no-default-features --features tag-prediction
 
-      - name: Run cargo test (vaporetto / features charwise-daachorse)
+      - name: Run cargo test (vaporetto / features charwise-pma)
         run: cargo test --release -p vaporetto --no-default-features --features charwise-pma
 
       - name: Run cargo test (vaporetto / features std)

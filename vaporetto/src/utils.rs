@@ -3,9 +3,6 @@ use core::ops::{Deref, DerefMut};
 
 use alloc::vec::Vec;
 
-#[cfg(feature = "kytea")]
-use std::io::{self, Read};
-
 use bincode::{
     de::Decoder,
     enc::{write::Writer, Encoder},
@@ -165,64 +162,4 @@ impl BuildHasher for SplitMix64Builder {
     fn build_hasher(&self) -> Self::Hasher {
         SplitMix64 { x: 0 }
     }
-}
-
-#[cfg(feature = "kytea")]
-pub fn read_u8<R>(mut rdr: R) -> io::Result<u8>
-where
-    R: Read,
-{
-    let mut buf = [0];
-    rdr.read_exact(&mut buf)?;
-    Ok(buf[0])
-}
-
-#[cfg(feature = "kytea")]
-pub fn read_u16<R>(mut rdr: R) -> io::Result<u16>
-where
-    R: Read,
-{
-    let mut buf = [0; 2];
-    rdr.read_exact(&mut buf)?;
-    Ok(u16::from_le_bytes(buf))
-}
-
-#[cfg(feature = "kytea")]
-pub fn read_i16<R>(mut rdr: R) -> io::Result<i16>
-where
-    R: Read,
-{
-    let mut buf = [0; 2];
-    rdr.read_exact(&mut buf)?;
-    Ok(i16::from_le_bytes(buf))
-}
-
-#[cfg(feature = "kytea")]
-pub fn read_u32<R>(mut rdr: R) -> io::Result<u32>
-where
-    R: Read,
-{
-    let mut buf = [0; 4];
-    rdr.read_exact(&mut buf)?;
-    Ok(u32::from_le_bytes(buf))
-}
-
-#[cfg(feature = "kytea")]
-pub fn read_i32<R>(mut rdr: R) -> io::Result<i32>
-where
-    R: Read,
-{
-    let mut buf = [0; 4];
-    rdr.read_exact(&mut buf)?;
-    Ok(i32::from_le_bytes(buf))
-}
-
-#[cfg(feature = "kytea")]
-pub fn read_f64<R>(mut rdr: R) -> io::Result<f64>
-where
-    R: Read,
-{
-    let mut buf = [0; 8];
-    rdr.read_exact(&mut buf)?;
-    Ok(f64::from_le_bytes(buf))
 }

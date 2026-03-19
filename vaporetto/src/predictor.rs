@@ -556,7 +556,8 @@ impl Predictor {
                 "predictor was created without tag prediction",
             )
         })?;
-        let Some((token_id, tag_predictor)) = tag_predictor.get(sentence.text_substring(start, end))
+        let Some((token_id, tag_predictor)) =
+            tag_predictor.get(sentence.text_substring(start, end))
         else {
             return Ok(None);
         };
@@ -1042,12 +1043,7 @@ mod tests {
         let mut actual = vec![];
         predictor
             .visit_single_tag_readings(&sentence_actual, |start, end, surface, reading| {
-                actual.push((
-                    start,
-                    end,
-                    surface.to_string(),
-                    reading.map(str::to_string),
-                ));
+                actual.push((start, end, surface.to_string(), reading.map(str::to_string)));
             })
             .unwrap();
 

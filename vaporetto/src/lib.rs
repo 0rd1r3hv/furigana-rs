@@ -46,8 +46,6 @@ assert_eq!(
 )]
 //!
 //! Tag prediction requires **crate feature** `tag-prediction`.
-//!
-//! Training requires **crate feature** `train`. For more details, see [`Trainer`].
 
 #![deny(missing_docs)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
@@ -71,24 +69,10 @@ mod utils;
 
 pub mod errors;
 
-#[cfg(feature = "train")]
-mod tag_trainer;
-#[cfg(feature = "train")]
-mod trainer;
-
-#[cfg(feature = "kytea")]
-mod kytea_model;
-
 pub use dict_model::WordWeightRecord;
 pub use model::Model;
 pub use predictor::Predictor;
 pub use sentence::{CharacterBoundary, CharacterType, Sentence, Token, TokenIterator};
-
-#[cfg(feature = "train")]
-pub use trainer::{SolverType, Trainer};
-
-#[cfg(feature = "kytea")]
-pub use kytea_model::KyteaModel;
 
 /// Version number of this library.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

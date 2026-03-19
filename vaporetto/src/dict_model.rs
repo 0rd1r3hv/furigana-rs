@@ -5,14 +5,6 @@ use bincode::{Decode, Encode};
 
 use crate::errors::{Result, VaporettoError};
 
-#[cfg(feature = "kytea")]
-#[derive(Clone, Copy, Default)]
-pub struct DictWeight {
-    pub right: i32,
-    pub inside: i32,
-    pub left: i32,
-}
-
 /// Record of weights for each word.
 #[derive(Clone, Debug, Decode, Encode)]
 pub struct WordWeightRecord {

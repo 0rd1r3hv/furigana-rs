@@ -146,7 +146,7 @@ pub struct ModelData {
 }
 
 impl Model {
-    #[cfg(any(feature = "train", feature = "kytea", test))]
+    #[cfg(test)]
     pub(crate) const fn new(
         char_ngram_model: NgramModel<String>,
         type_ngram_model: NgramModel<Vec<u8>>,
@@ -312,7 +312,13 @@ mod tests {
             tag_model.tags
         );
         assert_eq!(vec![3, 4, 5], tag_model.bias);
-        assert_eq!(vec![21, 22, 23], tag_model.char_ngram_model.0[0].weights[0].weights);
-        assert_eq!(vec![41, 42, 43], tag_model.type_ngram_model.0[0].weights[0].weights);
+        assert_eq!(
+            vec![21, 22, 23],
+            tag_model.char_ngram_model.0[0].weights[0].weights
+        );
+        assert_eq!(
+            vec![41, 42, 43],
+            tag_model.type_ngram_model.0[0].weights[0].weights
+        );
     }
 }
